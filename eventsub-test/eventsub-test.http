@@ -1,0 +1,11 @@
+@eventsub_test_HostAddress = http://localhost:5093
+
+GET {{eventsub_test_HostAddress}}/todos/
+Accept: application/json
+
+###
+
+GET {{eventsub_test_HostAddress}}/todos/1
+Accept: application/json
+
+###

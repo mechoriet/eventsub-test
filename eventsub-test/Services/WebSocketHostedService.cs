@@ -1,0 +1,119 @@
+using TwitchLib.Api;
+using TwitchLib.Api.Core.Enums;
+using TwitchLib.EventSub.Core.EventArgs.Channel;
+using TwitchLib.EventSub.Websockets;
+using TwitchLib.EventSub.Websockets.Core.EventArgs;
+using TwitchLib.EventSub.Websockets.Core.Models;
+
+namespace eventsub_test.Services;
+
+public class WebsocketHostedService : IHostedService
+{
+    private readonly ILogger<WebsocketHostedService> _logger;
+    private readonly EventSubWebsocketClient _eventSubWebsocketClient;
+    private readonly TwitchAPI _twitchApi = new();
+    private readonly string _userId;
+    private readonly string _broadcasterId;
+
+    public WebsocketHostedService(ILogger<WebsocketHostedService> logger,
+        EventSubWebsocketClient eventSubWebsocketClient)
+    {
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+
+        _eventSubWebsocketClient =
+            eventSubWebsocketClient ?? throw new ArgumentNullException(nameof(eventSubWebsocketClient));
+        _eventSubWebsocketClient.WebsocketConnected += OnWebsocketConnected;
+        _eventSubWebsocketClient.WebsocketDisconnected += OnWebsocketDisconnected;
+        _eventSubWebsocketClient.WebsocketReconnected += OnWebsocketReconnected;
+        _eventSubWebsocketClient.ErrorOccurred += OnErrorOccurred;
+
+        _eventSubWebsocketClient.UnknownEventSubNotification += OnUnknownEventSubNotification;
+        _eventSubWebsocketClient.ChannelChatMessage += OnChannelChatMessage;
+
+        // Get ClientId and ClientSecret by register an Application here: https://dev.twitch.tv/console/apps
+        // https://dev.twitch.tv/docs/authentication/register-app/
+        _twitchApi.Settings.ClientId = "clientid";
+        _twitchApi.Settings.Secret = "secret";
+        // Get Application Token with Client credentials grant flow.
+        // https://dev.twitch.tv/docs/authentication/getting-tokens-oauth/#client-credentials-grant-flow
+        _twitchApi.Settings.AccessToken = "accesstoken with user:read:chat scope";
+
+        // You need the UserID for the User/Channel you want to get Events from.
+        // You can use await _api.Helix.Users.GetUsersAsync() for that.
+        _broadcasterId = "sameuser_id";
+        _userId = "sameuser_id";
+    }
+
+    private async Task OnErrorOccurred(object? sender, ErrorOccuredArgs e)
+    {
+        _logger.LogError($"Websocket {_eventSubWebsocketClient.SessionId} - Error occurred!");
+    }
+
+    private async Task OnChannelChatMessage(object? sender, ChannelChatMessageArgs e)
+    {
+        _logger.LogInformation(
+            $"@{e.Payload.Event.ChatterUserName} #{e.Payload.Event.BroadcasterUserName}: {e.Payload.Event.Message.Text}");
+    }
+
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        await _eventSubWebsocketClient.ConnectAsync();
+    }
+
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        await _eventSubWebsocketClient.DisconnectAsync();
+    }
+
+    private async Task OnWebsocketConnected(object? sender, WebsocketConnectedArgs e)
+    {
+        // THIS NEVER GETS FIRED
+        _logger.LogInformation($"Websocket {_eventSubWebsocketClient.SessionId} connected!");
+
+        if (!e.IsRequestedReconnect)
+        {
+            // subscribe to topics
+            // create condition Dictionary
+            // You need BOTH broadcaster and moderator values or EventSub returns an Error!
+            var condition = new Dictionary<string, string>
+                { { "broadcaster_user_id", _broadcasterId }, { "user_id", _userId } };
+            // Create and send EventSubscription
+            await _twitchApi.Helix.EventSub.CreateEventSubSubscriptionAsync("channel.chat.message", "1", condition,
+                EventSubTransportMethod.Websocket, _eventSubWebsocketClient.SessionId);
+            // If you want to get Events for special Events you need to additionally add the AccessToken of the ChannelOwner to the request.
+            // https://dev.twitch.tv/docs/eventsub/eventsub-subscription-types/
+        }
+    }
+
+
+    private async Task OnWebsocketDisconnected(object? sender, WebsocketDisconnectedArgs e)
+    {
+        _logger.LogError($"Websocket {_eventSubWebsocketClient.SessionId} disconnected!");
+
+        // Don't do this in production. You should implement a better reconnect strategy
+        while (!await _eventSubWebsocketClient.ReconnectAsync())
+        {
+            _logger.LogError("Websocket reconnect failed!");
+            await Task.Delay(1000);
+        }
+    }
+
+    private async Task OnWebsocketReconnected(object? sender, WebsocketReconnectedArgs e)
+    {
+        _logger.LogWarning($"Websocket {_eventSubWebsocketClient.SessionId} reconnected");
+    }
+
+    // Handling notifications that are not (yet) implemented
+    private async Task OnUnknownEventSubNotification(object? sender, UnknownEventSubNotificationArgs e)
+    {
+        var metadata = (WebsocketEventSubMetadata)e.Metadata;
+        _logger.LogInformation("Received event that has not yet been implemented: type:{type}, version:{version}",
+            metadata.SubscriptionType, metadata.SubscriptionVersion);
+
+        switch ((metadata.SubscriptionType, metadata.SubscriptionVersion))
+        {
+            case ("channel.chat.message", "1"): /*code to handle the event*/ break;
+            default: break;
+        }
+    }
+}

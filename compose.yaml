@@ -1,0 +1,7 @@
+﻿services:
+  eventsub-test:
+    image: eventsub-test
+    build:
+      context: .
+      dockerfile: eventsub-test/Dockerfile
+

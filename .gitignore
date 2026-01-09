@@ -1,0 +1,27 @@
+# Build outputs
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+
+# User/IDE files
+.vs/
+*.suo
+*.user
+.vscode/*
+!.vscode/settings.json  # Keep shared settings
+
+# NuGet/Packages
+**/[Pp]ackages/*
+*.nupkg
+
+# .NET Core specific
+project.lock.json
+artifacts/
+
+# Tests/Coverage
+[Tt]est[Rr]esult*/
+*.coverage
+coverage*.json
+
+# And much more (full list ~300 lines)...
